@@ -249,6 +249,36 @@ class CheckOfferTest(unittest.TestCase):
                     "See `docs/offer.md` for the offer.\n",
                     False,
                 ),
+                # `<!-->` and `<!--->` are complete HTML comments
+                # (CommonMark section 6.6), so the code span after
+                # one is still a mention, not part of the comment.
+                ("# README\n\nSee <!--> `docs/offer.md` -->.\n", False),
+                ("# README\n\nSee <!---> `docs/offer.md` -->.\n", False),
+                # `\<` is literal text, not an HTML opener (section
+                # 2.4), so the code span inside the apparent tag is
+                # still a mention; after an even number of
+                # backslashes the tag is real HTML again.
+                ('# README\n\nSee \\<span title="`docs/offer.md`">.\n', False),
+                (
+                    '# README\n\nSee \\\\<span title="`"> '
+                    '[Offer](docs/offer.md) <span title="`">\n',
+                    True,
+                ),
+                # Inside an open code span, HTML is not recognized
+                # (section 6.1, example 343): the backtick in the
+                # apparent attribute closes the span, so the real
+                # link after it counts, and a mention in the next
+                # span still does not.
+                (
+                    '# README\n\nSee `<span title="`"> '
+                    "[Offer](docs/offer.md) ` here.\n",
+                    True,
+                ),
+                (
+                    '# README\n\nSee `a <span title="`"> '
+                    "`docs/offer.md`\n",
+                    False,
+                ),
             ):
                 readme.write_text(text, encoding="utf-8")
                 ok, missing = check_offer.check_offer(page, readme)

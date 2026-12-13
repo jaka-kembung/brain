@@ -37,10 +37,11 @@ _THEMATIC_BREAK = re.compile(r"^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){
 _SETEXT_UNDERLINE = re.compile(r"^(?:=+|-+)[ \t]*$")
 _ATX_HEADING = re.compile(r"^#{1,6}(?:[ \t]|$)")
 
-# CommonMark raw HTML (section 6.6): an open/closing tag, comment,
-# processing instruction, declaration, or CDATA section. Backticks
-# inside one (e.g. in a quoted attribute value) are part of the tag,
-# never code-span delimiters.
+# CommonMark raw HTML (section 6.6): an open/closing tag, comment
+# (including the short `<!-->` and `<!--->` forms), processing
+# instruction, declaration, or CDATA section. Backticks inside one
+# recognized outside a code span (e.g. in a quoted attribute value)
+# are part of the tag, never code-span delimiters.
 _HTML_TAG = re.compile(
     r"<[A-Za-z][A-Za-z0-9-]*"
     r"(?:[ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*"
@@ -48,7 +49,7 @@ _HTML_TAG = re.compile(
     r"(?:[^ \t\r\n\"\'=<>`]+|'[^']*'|\"[^\"]*\"))?)*"
     r"[ \t\r\n]*/?>"
     r"|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>"
-    r"|<!--(?:[^-]|-(?!->))*-->"
+    r"|<!--(?:>|->|(?:[^-]|-(?!->))*-->)"
     r"|<\?.*?\?>"
     r"|<![A-Z]+[^>]*>"
     r"|<!\[CDATA\[.*?\]\]>",
@@ -253,7 +254,10 @@ def _without_code_spans(text):
     i = 0
     while i < len(text):
         ch = text[i]
-        if ch == "\\" and i + 1 < len(text) and text[i + 1] in "\\`":
+        # A backslash escape (section 2.4): \` is not a delimiter and
+        # \< is literal text, not an HTML opener. Consuming \\ as a
+        # pair keeps a real tag after an even run recognizable.
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] in "\\`<":
             out.append(text[i:i + 2])
             i += 2
             continue
@@ -270,15 +274,13 @@ def _without_code_spans(text):
         run = 1
         while i + run < len(text) and text[i + run] == "`":
             run += 1
-        # Find the closing run of exactly this length.
+        # Find the closing run of exactly this length. HTML is not
+        # recognized inside an open code span (section 6.1, example
+        # 343), so a backtick in apparent markup here still closes
+        # it; raw HTML is only skipped before an opener, above.
         j = i + run
         closing = None
         while j < len(text):
-            if text[j] == "<":
-                tag = _HTML_TAG.match(text, j)
-                if tag is not None:
-                    j = tag.end()
-                    continue
             if text[j] == "`":
                 end = j
                 while end < len(text) and text[end] == "`":
