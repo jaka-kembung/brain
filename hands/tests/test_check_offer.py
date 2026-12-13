@@ -218,6 +218,21 @@ class CheckOfferTest(unittest.TestCase):
                 ("# README\n\nSee `docs/offer.md` for the offer.\n", False),
                 ("# README\n\nSee ``docs/offer.md`` for the offer.\n", False),
                 ("# README\n\nA [`report`](docs/offer.md) for you.\n", True),
+                # A span may cross a soft line break within one paragraph.
+                ("# README\n\nSee `the offer at\ndocs/offer.md` here.\n", False),
+                # Backticks in separate blocks are unmatched literals
+                # (CommonMark parses inline content per block), so they
+                # must not pair up and swallow a real link between them.
+                (
+                    "# README\n\nAn unmatched ` here.\n\n"
+                    "[Offer](docs/offer.md)\n\nAnother unmatched ` here.\n",
+                    True,
+                ),
+                (
+                    "An unmatched ` here.\n# [Offer](docs/offer.md)\n"
+                    "Another unmatched ` here.\n",
+                    True,
+                ),
             ):
                 readme.write_text(text, encoding="utf-8")
                 ok, missing = check_offer.check_offer(page, readme)

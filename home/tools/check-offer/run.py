@@ -162,6 +162,9 @@ def _visible_lines(page):
             fence_char, fence_len = opened
             fence_base = base
             in_paragraph = False
+            # The fence interrupts any open block; keep a blank separator
+            # so inline content either side is never read as one block.
+            lines.append("")
             continue
         if _THEMATIC_BREAK.match(after) or (
             in_paragraph and not popped and _SETEXT_UNDERLINE.match(after)
@@ -198,6 +201,7 @@ def _visible_lines(page):
                     fence_char, fence_len = opened
                     fence_base = col
                     in_paragraph = False
+                    lines.append("")
                     break
                 if _THEMATIC_BREAK.match(rest) or _ATX_HEADING.match(rest):
                     in_paragraph = False
@@ -209,6 +213,9 @@ def _visible_lines(page):
                     cur_marker = nested
                     continue
                 in_paragraph = True
+                # A list item is its own block; keep a blank separator
+                # so its inline content is never read with a neighbour's.
+                lines.append("")
                 lines.append(rest)
                 break
             continue
@@ -262,6 +269,42 @@ def _without_code_spans(text):
     return "".join(out)
 
 
+def _without_code_spans_in_blocks(lines):
+    """Visible LINES with inline code spans blanked, block by block.
+
+    CommonMark parses inline content separately within each block, so a
+    backtick in one paragraph cannot pair with one in another and
+    swallow a real link between them; a span may still cross a soft
+    line break inside one paragraph. Blank lines (including the
+    separators _visible_lines keeps at fences and list items), ATX
+    headings, thematic breaks, and setext underlines bound a block."""
+    blocks = []
+    current = []
+
+    def flush():
+        if current:
+            blocks.append("\n".join(current))
+            current.clear()
+
+    for line in lines:
+        if not line.strip():
+            flush()
+            continue
+        indent, first_idx = _indent(line)
+        text = line[first_idx:]
+        if indent <= 3 and (
+            _ATX_HEADING.match(text) or _THEMATIC_BREAK.match(text)
+        ):
+            flush()
+            blocks.append(line)
+            continue
+        current.append(line)
+        if indent <= 3 and _SETEXT_UNDERLINE.match(text):
+            flush()
+    flush()
+    return "\n\n".join(_without_code_spans(block) for block in blocks)
+
+
 def check_offer(page_path, readme_path):
     """Return (ok, missing): the list of required sections/links not found."""
     missing = []
@@ -287,7 +330,7 @@ def check_offer(page_path, readme_path):
         readme = Path(readme_path).read_text(encoding="utf-8")
     except (OSError, ValueError) as e:
         return False, missing + [f"cannot read README {readme_path}: {e}"]
-    if "docs/offer.md" not in _without_code_spans("\n".join(_visible_lines(readme))):
+    if "docs/offer.md" not in _without_code_spans_in_blocks(_visible_lines(readme)):
         missing.append("README does not link to docs/offer.md")
     return not missing, missing
 
