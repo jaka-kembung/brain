@@ -217,6 +217,51 @@ def _visible_lines(page):
     return lines
 
 
+def _without_code_spans(text):
+    """TEXT with inline code spans blanked (CommonMark section 6.1: a
+    run of backticks opens a span closed by a run of the same length;
+    an unmatched run is literal text). A mention inside a span is not
+    a link, so the README check reads this; the offer page itself is
+    not read this way, because its `[order]` title prefix is written
+    in inline code on purpose."""
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] in "\\`":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if ch != "`":
+            out.append(ch)
+            i += 1
+            continue
+        run = 1
+        while i + run < len(text) and text[i + run] == "`":
+            run += 1
+        # Find the closing run of exactly this length.
+        j = i + run
+        closing = None
+        while j < len(text):
+            if text[j] == "`":
+                end = j
+                while end < len(text) and text[end] == "`":
+                    end += 1
+                if end - j == run:
+                    closing = end
+                    break
+                j = end
+            else:
+                j += 1
+        if closing is None:
+            out.append("`" * run)
+            i += run
+        else:
+            out.append(" ")
+            i = closing
+    return "".join(out)
+
+
 def check_offer(page_path, readme_path):
     """Return (ok, missing): the list of required sections/links not found."""
     missing = []
@@ -242,7 +287,7 @@ def check_offer(page_path, readme_path):
         readme = Path(readme_path).read_text(encoding="utf-8")
     except (OSError, ValueError) as e:
         return False, missing + [f"cannot read README {readme_path}: {e}"]
-    if "docs/offer.md" not in "\n".join(_visible_lines(readme)):
+    if "docs/offer.md" not in _without_code_spans("\n".join(_visible_lines(readme))):
         missing.append("README does not link to docs/offer.md")
     return not missing, missing
 

@@ -205,6 +205,26 @@ class CheckOfferTest(unittest.TestCase):
             self.assertFalse(ok)
             self.assertTrue(any("README" in m for m in missing), missing)
 
+    def test_a_readme_mention_only_inside_inline_code_does_not_count(self):
+        # `docs/offer.md` in a code span is a mention, not a link: the
+        # README must link the offer page, the way a mention inside a
+        # fenced block already does not count. A link whose text is
+        # code still counts, because its target sits outside the span.
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "offer.md"
+            shutil.copy(REPO / "docs" / "offer.md", page)
+            readme = Path(tmp) / "README.md"
+            for text, expected in (
+                ("# README\n\nSee `docs/offer.md` for the offer.\n", False),
+                ("# README\n\nSee ``docs/offer.md`` for the offer.\n", False),
+                ("# README\n\nA [`report`](docs/offer.md) for you.\n", True),
+            ):
+                readme.write_text(text, encoding="utf-8")
+                ok, missing = check_offer.check_offer(page, readme)
+                self.assertEqual(ok, expected, (text, missing))
+                if not expected:
+                    self.assertTrue(any("README" in m for m in missing), missing)
+
     def test_an_unusable_path_with_nul_byte_is_reported_cleanly_not_a_crash(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / "offer.md"
