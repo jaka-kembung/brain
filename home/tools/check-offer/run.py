@@ -56,6 +56,20 @@ _HTML_TAG = re.compile(
     re.DOTALL,
 )
 
+# CommonMark autolinks (section 6.5): a URI scheme or an email
+# address in angle brackets. A backtick inside one (allowed in a
+# URI and in an email local part) is link content, never a
+# code-span delimiter.
+_AUTOLINK = re.compile(
+    r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^ \t\r\n<>\x00-\x1f\x7f]+>"
+    r"|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
+)
+
+# ASCII punctuation a backslash can escape (section 2.4).
+_ASCII_PUNCT = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
 
 def _indent(line):
     """Return (column, index) of the first non-space/tab char (CommonMark 4-column tab stops)."""
@@ -243,54 +257,168 @@ def _visible_lines(page):
     return lines
 
 
-def _without_code_spans(text):
+def _code_span_end(text, i):
+    """(run, end) for the backtick run at I: END is just past the
+    closing run of the same length (section 6.1), or None when the
+    run is unmatched literal text. HTML, autolinks, and link syntax
+    are not recognized inside an open span, so a backtick in apparent
+    markup here still closes it."""
+    run = 1
+    while i + run < len(text) and text[i + run] == "`":
+        run += 1
+    j = i + run
+    while j < len(text):
+        if text[j] == "`":
+            end = j
+            while end < len(text) and text[end] == "`":
+                end += 1
+            if end - j == run:
+                return run, end
+            j = end
+        else:
+            j += 1
+    return run, None
+
+
+def _inline_link_end(text, i):
+    """(close, end) when an inline link or image starts at the `[`
+    at I (section 6.3): CLOSE is its matching `]`, END just past
+    the `(destination "title")` part. A backtick in the destination
+    or title is link syntax, never a code-span delimiter, so that
+    part is consumed whole; the link text between the brackets is
+    still scanned for code spans by the caller. None when the
+    brackets are not an inline link."""
+    depth = 1
+    j = i + 1
+    while j < len(text) and depth:
+        ch = text[j]
+        if ch == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
+            j += 2
+            continue
+        if ch == "`":
+            run, closing = _code_span_end(text, j)
+            j = closing if closing is not None else j + run
+            continue
+        if ch == "<":
+            tag = _AUTOLINK.match(text, j) or _HTML_TAG.match(text, j)
+            if tag is not None:
+                j = tag.end()
+                continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if not depth:
+                break
+        j += 1
+    if depth or j + 1 >= len(text) or text[j + 1] != "(":
+        return None
+    close = j
+    j += 2
+    while j < len(text) and text[j] in " \t\r\n\f\v":
+        j += 1
+    if j < len(text) and text[j] == ")":
+        return close, j + 1
+    # Link destination: pointy-bracketed, or bare with balanced
+    # parentheses and no whitespace or control characters.
+    if j < len(text) and text[j] == "<":
+        j += 1
+        while j < len(text) and text[j] not in ">\n<":
+            if text[j] == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
+                j += 1
+            j += 1
+        if j >= len(text) or text[j] != ">":
+            return None
+        j += 1
+    else:
+        start = j
+        parens = 0
+        while (
+            j < len(text)
+            and text[j] not in " \t\r\n\f\v"
+            and ord(text[j]) > 31
+            and ord(text[j]) != 127
+        ):
+            ch = text[j]
+            if ch == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
+                j += 2
+                continue
+            if ch == "(":
+                parens += 1
+            elif ch == ")":
+                if not parens:
+                    break
+                parens -= 1
+            j += 1
+        if j == start or parens:
+            return None
+    # Optional title, separated from the destination by whitespace:
+    # "...", '...', or (...), with backslash escapes.
+    spaced = j
+    while j < len(text) and text[j] in " \t\r\n\f\v":
+        j += 1
+    if j > spaced and j < len(text) and text[j] in "\"'(":
+        opener = text[j]
+        closer = ")" if opener == "(" else opener
+        j += 1
+        while j < len(text) and text[j] != closer:
+            if opener == "(" and text[j] == "(":
+                return None
+            if text[j] == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
+                j += 1
+            j += 1
+        if j >= len(text):
+            return None
+        j += 1
+        while j < len(text) and text[j] in " \t\r\n\f\v":
+            j += 1
+    if j < len(text) and text[j] == ")":
+        return close, j + 1
+    return None
+
+
+def _without_code_spans(text, _depth=0):
     """TEXT with inline code spans blanked (CommonMark section 6.1: a
     run of backticks opens a span closed by a run of the same length;
     an unmatched run is literal text). A mention inside a span is not
     a link, so the README check reads this; the offer page itself is
     not read this way, because its `[order]` title prefix is written
-    in inline code on purpose."""
+    in inline code on purpose. Backticks inside raw HTML, an
+    autolink, or an inline link's destination/title are part of
+    that syntax, not delimiters; code spans in link text are still
+    blanked."""
     out = []
     i = 0
     while i < len(text):
         ch = text[i]
-        # A backslash escape (section 2.4): \` is not a delimiter and
-        # \< is literal text, not an HTML opener. Consuming \\ as a
-        # pair keeps a real tag after an even run recognizable.
-        if ch == "\\" and i + 1 < len(text) and text[i + 1] in "\\`<":
+        # A backslash escape (section 2.4): \` is not a delimiter,
+        # \< is literal text, not an HTML or autolink opener, and
+        # \[ does not open a link. Consuming \\ as a pair keeps a
+        # real tag after an even run recognizable.
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] in _ASCII_PUNCT:
             out.append(text[i:i + 2])
             i += 2
             continue
         if ch == "<":
-            tag = _HTML_TAG.match(text, i)
+            tag = _AUTOLINK.match(text, i) or _HTML_TAG.match(text, i)
             if tag is not None:
                 out.append(tag.group(0))
                 i = tag.end()
+                continue
+        if ch == "[" and _depth < 50:
+            link = _inline_link_end(text, i)
+            if link is not None:
+                close, end = link
+                out.append("[")
+                out.append(_without_code_spans(text[i + 1:close], _depth + 1))
+                out.append(text[close:end])
+                i = end
                 continue
         if ch != "`":
             out.append(ch)
             i += 1
             continue
-        run = 1
-        while i + run < len(text) and text[i + run] == "`":
-            run += 1
-        # Find the closing run of exactly this length. HTML is not
-        # recognized inside an open code span (section 6.1, example
-        # 343), so a backtick in apparent markup here still closes
-        # it; raw HTML is only skipped before an opener, above.
-        j = i + run
-        closing = None
-        while j < len(text):
-            if text[j] == "`":
-                end = j
-                while end < len(text) and text[end] == "`":
-                    end += 1
-                if end - j == run:
-                    closing = end
-                    break
-                j = end
-            else:
-                j += 1
+        run, closing = _code_span_end(text, i)
         if closing is None:
             out.append("`" * run)
             i += run

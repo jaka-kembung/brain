@@ -279,6 +279,25 @@ class CheckOfferTest(unittest.TestCase):
                     "`docs/offer.md`\n",
                     False,
                 ),
+                # A backtick inside an autolink (section 6.5) or a
+                # link title (section 6.3) is not a code-span
+                # delimiter, so it must not pair with a later
+                # backtick and swallow a real link; a code span in
+                # link text is still only a mention.
+                (
+                    "# README\n\nSee <https://example.com/`x> "
+                    "[Offer](docs/offer.md) and a final `.\n",
+                    True,
+                ),
+                (
+                    '# README\n\nSee [other](other.md "a ` title") '
+                    "[Offer](docs/offer.md) and a final `.\n",
+                    True,
+                ),
+                (
+                    '# README\n\nSee [`docs/offer.md`](other.md "a ` title").\n',
+                    False,
+                ),
             ):
                 readme.write_text(text, encoding="utf-8")
                 ok, missing = check_offer.check_offer(page, readme)
