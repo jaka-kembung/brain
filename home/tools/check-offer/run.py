@@ -37,6 +37,24 @@ _THEMATIC_BREAK = re.compile(r"^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){
 _SETEXT_UNDERLINE = re.compile(r"^(?:=+|-+)[ \t]*$")
 _ATX_HEADING = re.compile(r"^#{1,6}(?:[ \t]|$)")
 
+# CommonMark raw HTML (section 6.6): an open/closing tag, comment,
+# processing instruction, declaration, or CDATA section. Backticks
+# inside one (e.g. in a quoted attribute value) are part of the tag,
+# never code-span delimiters.
+_HTML_TAG = re.compile(
+    r"<[A-Za-z][A-Za-z0-9-]*"
+    r"(?:[ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*"
+    r"(?:[ \t\r\n]*=[ \t\r\n]*"
+    r"(?:[^ \t\r\n\"\'=<>`]+|'[^']*'|\"[^\"]*\"))?)*"
+    r"[ \t\r\n]*/?>"
+    r"|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>"
+    r"|<!--(?:[^-]|-(?!->))*-->"
+    r"|<\?.*?\?>"
+    r"|<![A-Z]+[^>]*>"
+    r"|<!\[CDATA\[.*?\]\]>",
+    re.DOTALL,
+)
+
 
 def _indent(line):
     """Return (column, index) of the first non-space/tab char (CommonMark 4-column tab stops)."""
@@ -239,6 +257,12 @@ def _without_code_spans(text):
             out.append(text[i:i + 2])
             i += 2
             continue
+        if ch == "<":
+            tag = _HTML_TAG.match(text, i)
+            if tag is not None:
+                out.append(tag.group(0))
+                i = tag.end()
+                continue
         if ch != "`":
             out.append(ch)
             i += 1
@@ -250,6 +274,11 @@ def _without_code_spans(text):
         j = i + run
         closing = None
         while j < len(text):
+            if text[j] == "<":
+                tag = _HTML_TAG.match(text, j)
+                if tag is not None:
+                    j = tag.end()
+                    continue
             if text[j] == "`":
                 end = j
                 while end < len(text) and text[end] == "`":

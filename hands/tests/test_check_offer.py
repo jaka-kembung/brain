@@ -233,6 +233,22 @@ class CheckOfferTest(unittest.TestCase):
                     "Another unmatched ` here.\n",
                     True,
                 ),
+                # Backticks inside an HTML tag attribute are part of
+                # the tag, not code-span delimiters (CommonMark raw
+                # HTML), so they must not pair up and swallow a real
+                # link; a genuine code span after such a tag is
+                # still a mention, not a link.
+                (
+                    '# README\n\n<span title="`">note</span> '
+                    "[Offer](docs/offer.md) "
+                    '<span title="`">note</span>\n',
+                    True,
+                ),
+                (
+                    '# README\n\n<span title="`">note</span> '
+                    "See `docs/offer.md` for the offer.\n",
+                    False,
+                ),
             ):
                 readme.write_text(text, encoding="utf-8")
                 ok, missing = check_offer.check_offer(page, readme)
