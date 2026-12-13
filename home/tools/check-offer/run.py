@@ -280,45 +280,31 @@ def _code_span_end(text, i):
     return run, None
 
 
-def _inline_link_end(text, i):
-    """(close, end) when an inline link or image starts at the `[`
-    at I (section 6.3): CLOSE is its matching `]`, END just past
-    the `(destination "title")` part. A backtick in the destination
-    or title is link syntax, never a code-span delimiter, so that
-    part is consumed whole; the link text between the brackets is
-    still scanned for code spans by the caller. None when the
-    brackets are not an inline link."""
-    depth = 1
-    j = i + 1
-    while j < len(text) and depth:
-        ch = text[j]
-        if ch == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
-            j += 2
-            continue
-        if ch == "`":
-            run, closing = _code_span_end(text, j)
-            j = closing if closing is not None else j + run
-            continue
-        if ch == "<":
-            tag = _AUTOLINK.match(text, j) or _HTML_TAG.match(text, j)
-            if tag is not None:
-                j = tag.end()
-                continue
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if not depth:
-                break
-        j += 1
-    if depth or j + 1 >= len(text) or text[j + 1] != "(":
+def _is_image_opener(text, i):
+    """True when the `[` at I opens an image: an unescaped `!`
+    immediately before it (sections 6.3 and 6.4)."""
+    if i == 0 or text[i - 1] != "!":
+        return False
+    backslashes = 0
+    j = i - 2
+    while j >= 0 and text[j] == "\\":
+        backslashes += 1
+        j -= 1
+    return backslashes % 2 == 0
+
+
+def _link_destination_end(text, close):
+    """END just past the `(destination "title")` part after the
+    `]` at CLOSE (section 6.3), or None when there is no such
+    part. A backtick in the destination or title is link syntax,
+    never a code-span delimiter, so that part is consumed whole."""
+    if close + 1 >= len(text) or text[close + 1] != "(":
         return None
-    close = j
-    j += 2
+    j = close + 2
     while j < len(text) and text[j] in " \t\r\n\f\v":
         j += 1
     if j < len(text) and text[j] == ")":
-        return close, j + 1
+        return j + 1
     # Link destination: pointy-bracketed, or bare with balanced
     # parentheses and no whitespace or control characters.
     if j < len(text) and text[j] == "<":
@@ -373,7 +359,72 @@ def _inline_link_end(text, i):
         while j < len(text) and text[j] in " \t\r\n\f\v":
             j += 1
     if j < len(text) and text[j] == ")":
-        return close, j + 1
+        return j + 1
+    return None
+
+
+def _inline_link_end(text, i):
+    """(close, end) when an inline link or image starts at the `[`
+    at I (sections 6.3 and 6.4): CLOSE is its matching `]`, END
+    just past the `(destination "title")` part, which the caller
+    copies whole so a backtick there is never a code-span
+    delimiter; the text between the brackets is still scanned for
+    code spans by the caller. None when the brackets are not an
+    inline link or image. A link may not contain another link, so
+    a `[` whose brackets hold a complete inline link does not
+    open a link: its `]` and the text after it stay literal, and
+    backticks there delimit code spans. Balanced brackets without
+    a nested link are still link text, and an image may contain
+    a link in its description."""
+    # Open brackets, outermost first: [is_image, contains_link].
+    stack = [[_is_image_opener(text, i), False]]
+    j = i + 1
+    while j < len(text):
+        ch = text[j]
+        if ch == "\\" and j + 1 < len(text) and text[j + 1] in _ASCII_PUNCT:
+            j += 2
+            continue
+        if ch == "`":
+            run, closing = _code_span_end(text, j)
+            j = closing if closing is not None else j + run
+            continue
+        if ch == "<":
+            tag = _AUTOLINK.match(text, j) or _HTML_TAG.match(text, j)
+            if tag is not None:
+                j = tag.end()
+                continue
+        if ch == "[":
+            stack.append([_is_image_opener(text, j), False])
+            j += 1
+            continue
+        if ch == "]":
+            is_image, contains_link = stack.pop()
+            if not stack:
+                if contains_link and not is_image:
+                    return None
+                end = _link_destination_end(text, j)
+                return (j, end) if end is not None else None
+            if is_image or not contains_link:
+                end = _link_destination_end(text, j)
+                if end is not None:
+                    if not is_image:
+                        # A complete inner link: no enclosing link
+                        # opener may open a link. When the outermost
+                        # bracket is a link opener it is literal text;
+                        # inside an image, only the link openers
+                        # between it and the inner link are literal,
+                        # so their apparent destinations stay literal
+                        # too and are not skipped.
+                        if not stack[0][0]:
+                            return None
+                        for opener in stack:
+                            if not opener[0]:
+                                opener[1] = True
+                    j = end
+                    continue
+            j += 1
+            continue
+        j += 1
     return None
 
 

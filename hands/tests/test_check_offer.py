@@ -298,6 +298,33 @@ class CheckOfferTest(unittest.TestCase):
                     '# README\n\nSee [`docs/offer.md`](other.md "a ` title").\n',
                     False,
                 ),
+                # A link cannot contain another link (section 6.3):
+                # here only the inner [other](other.md) is a link, the
+                # outer brackets are literal text, and the backtick in
+                # their apparent title opens a code span covering the
+                # offer link, so it is only a mention.
+                (
+                    '# README\n\nSee [[other](other.md)](x "a ` title") '
+                    "[Offer](docs/offer.md) and a final `.\n",
+                    False,
+                ),
+                # Balanced brackets without a nested link are still
+                # link text, so the backtick in that link's title is
+                # not a delimiter and the offer link counts.
+                (
+                    '# README\n\nSee [[the docs]](other.md "a ` title") '
+                    "[Offer](docs/offer.md) and a final `.\n",
+                    True,
+                ),
+                # An image may contain a link in its description, so
+                # the backtick in the image title is not a delimiter
+                # and the offer link counts.
+                (
+                    '# README\n\nSee ![[other](other.md)]'
+                    '(image.png "a ` title") '
+                    "[Offer](docs/offer.md) and a final `.\n",
+                    True,
+                ),
             ):
                 readme.write_text(text, encoding="utf-8")
                 ok, missing = check_offer.check_offer(page, readme)
