@@ -60,17 +60,19 @@ def first_sentence(text: str) -> str:
 def run_minutes(raw: str) -> float | None:
     """MAX_MINUTES as a budget in minutes, or None if it cannot pause a run.
 
-    The clock check is ``elapsed > MAX_MINUTES``: a NaN or infinite
-    budget makes it false forever, so the timeout kills the run with
-    no state saved and every wake repeats the loss; zero or negative
-    pauses after the first step of every wake. Only a positive finite
-    number of minutes is a budget.
+    The clock check is ``elapsed > MAX_MINUTES`` inside a
+    ``timeout 1200`` window: a NaN or infinite budget makes it false
+    forever, and so does a finite budget at or beyond the 20-minute
+    window, so the timeout kills the run with no state saved and
+    every wake repeats the loss; zero or negative pauses after the
+    first step of every wake. Only a positive number of minutes
+    inside the window is a budget.
     """
     try:
         minutes = float(raw)
     except (TypeError, ValueError):
         return None
-    return minutes if math.isfinite(minutes) and minutes > 0 else None
+    return minutes if math.isfinite(minutes) and 0 < minutes < 20 else None
 
 
 def lr_at(step: int, steps: int, peak: float, warmup: int = 30) -> float:

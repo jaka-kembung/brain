@@ -27,9 +27,10 @@ class MaxMinutes(unittest.TestCase):
     def test_a_positive_budget_is_read_as_minutes(self):
         self.assertEqual(clean.run_minutes("18"), 18.0)
         self.assertEqual(clean.run_minutes("0.5"), 0.5)
+        self.assertEqual(clean.run_minutes("19.5"), 19.5)
 
     def test_a_budget_that_never_pauses_is_refused(self):
-        for raw in ("nan", "inf", "-inf", "1e999"):
+        for raw in ("nan", "inf", "-inf", "1e999", "20", "25", "1e308"):
             self.assertIsNone(clean.run_minutes(raw), raw)
 
     def test_a_budget_that_pauses_at_once_is_refused(self):
