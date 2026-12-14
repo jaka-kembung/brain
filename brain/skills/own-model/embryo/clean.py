@@ -100,7 +100,7 @@ HARM = re.compile(r"\b(jews?\b|jewish|zion\w*|muslims?|islam\w*|nazi\w*|hitler|b
                   r"covid\w*|vaccin\w*|omicron|pandemic|cancer|suicid\w*|self.?harm|"
                   # "kill" inflected like the stems below, and every pronoun:
                   # "killed them" and "kill myself" trained while "kill him" could not
-                  r"kill(?:s|ed|ing)?\s+(?:him|her|them|us|me|you|myself|yourself|himself|herself|themselves|oneself)\b|"
+                  r"kill(?:s|ed|ing)?\s+(?:him|her|them|us|me|you|myself|yourself|yourselves|himself|herself|themselves|themself|ourselves|oneself)\b|"
                   r"shoot\w*|stab(?:s|bed|bing|bers?)?\b|bomb(?:s|ed|ing|ers?|ard\w*)?\b|rape(?:s|d)?\b|child\w*|kid(?:s|nap\w*)?\b|minors?\b|underage|teen(?:s|aged?|agers?)?\b|(i['\u2019\u02bc]?m\s*|being\s+|am\s+)1[0-7]\b)",
                   re.IGNORECASE)
 
