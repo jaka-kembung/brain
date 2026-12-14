@@ -77,14 +77,34 @@ def task_shares(mix, tasks: list[str]) -> list[float] | None:
     shares = []
     for task in tasks:
         share = mix.get(task, 0.02)
-        if isinstance(share, bool) or not isinstance(share, (int, float)) \
-                or not math.isfinite(share) or share < 0:
+        if isinstance(share, bool) or not isinstance(share, (int, float)):
             return None
-        shares.append(float(share))
-    total = sum(shares)
-    if total <= 0:
+        try:
+            share = float(share)
+        except OverflowError:
+            return None
+        if not math.isfinite(share) or share < 0:
+            return None
+        shares.append(share)
+    peak = max(shares, default=0.0)
+    if peak <= 0:
         return None
-    return [share / total for share in shares]
+    # Scale by the largest share first: two 1e308 shares are equal
+    # shares, but their unscaled total is inf and each divided by it
+    # is a zero distribution nothing can sample.
+    scaled = [share / peak for share in shares]
+    total = sum(scaled)
+    return [share / total for share in scaled]
+
+
+def mix_or_default(parsed, default):
+    """Parsed MIX, with DEFAULT only for an omitted or empty MIX.
+
+    A falsey non-object (null, false, 0, [], "") is not an omitted MIX:
+    it passes through so task_shares refuses it by name instead of
+    training silently on the default mix.
+    """
+    return default if parsed == {} else parsed
 
 
 SYSTEM = "you are teeny."

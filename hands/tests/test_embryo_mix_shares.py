@@ -52,6 +52,21 @@ class MixShares(unittest.TestCase):
         ):
             self.assertIsNone(clean.task_shares(mix, TASKS), mix)
 
+    def test_huge_shares_do_not_overflow(self):
+        # A share too large for a float is refused, not an OverflowError
+        # escaping past the MIX diagnostic; two huge finite shares are
+        # still equal shares, not a zero distribution from an inf total.
+        self.assertIsNone(clean.task_shares({"rewrite": 10 ** 309}, TASKS))
+        shares = clean.task_shares({"post": 1e308, "rewrite": 1e308, "reply": 0}, TASKS)
+        self.assertEqual(shares, [0.5, 0.0, 0.5])
+
+    def test_a_falsey_non_object_mix_is_not_the_default(self):
+        default = {"rewrite": 1}
+        for mix in (None, False, 0, [], ""):
+            parsed = clean.mix_or_default(mix, default)
+            self.assertIsNone(clean.task_shares(parsed, TASKS), mix)
+        self.assertEqual(clean.mix_or_default({}, default), default)
+
     def test_train_refuses_before_the_model_is_built(self):
         source = (EMBRYO / "train.py").read_text()
         self.assertIn("task_shares(MIX, tasks)", source)
