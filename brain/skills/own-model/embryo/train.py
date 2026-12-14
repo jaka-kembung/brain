@@ -51,7 +51,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from clean import CHAT_PROMPTS, SYSTEM, explicit, harmful, keep, lr_at, unfrozen_layers, with_system  # noqa: E402
+from clean import CHAT_PROMPTS, SYSTEM, checkpoint_fits, explicit, harmful, keep, lr_at, unfrozen_layers, with_system  # noqa: E402
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
@@ -288,7 +288,14 @@ def restore(snap):
 state_path = f"{OUT}/state.pt"
 if os.path.exists(state_path):
     st = torch.load(state_path, weights_only=True)  # tensors and plain values only: no pickled code runs
-    if st.get("fingerprint") != FINGERPRINT:
+    # The fingerprint hashes the UNFROZEN count, not what it selects: a
+    # checkpoint from before UNFROZEN=0 meant no blocks trained every
+    # block under this same fingerprint, and restore() would copy those
+    # weights into a zero-block run and export them as one. The saved
+    # names must be exactly the names this run trains, in both snapshots,
+    # or the checkpoint is refused like any other run's state.
+    saved = [st.get("weights"), st.get("best_snap")]
+    if st.get("fingerprint") != FINGERPRINT or any(s is not None and not checkpoint_fits(s, names) for s in saved):
         sys.exit(f"{state_path} is from a run with other inputs (base, layers, books or chat changed); "
                  "move it away to start fresh, or put the old inputs back to resume")
     restore(st["weights"])

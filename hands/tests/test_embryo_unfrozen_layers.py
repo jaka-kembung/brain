@@ -39,6 +39,25 @@ class UnfrozenLayers(unittest.TestCase):
         with self.assertRaises(ValueError):
             clean.unfrozen_layers(LAYERS, -1)
 
+    def test_a_checkpoint_from_the_old_zero_selection_does_not_fit(self):
+        # Before the fix UNFROZEN=0 trained every block, so its checkpoint
+        # holds every block's weights under the same fingerprint a
+        # zero-block run computes today (the fingerprint hashes the count,
+        # not what the count selects). Resuming it would copy all-block
+        # weights into a run that records unfrozen=0. The saved names must
+        # be exactly the names this run trains: no more, no fewer.
+        trainable = ["model.norm.weight"]
+        old_zero = [f"model.layers.{i}.self_attn.q_proj.weight" for i in range(32)] + trainable
+        self.assertFalse(clean.checkpoint_fits(old_zero, trainable))
+        self.assertTrue(clean.checkpoint_fits(trainable, trainable))
+        self.assertFalse(clean.checkpoint_fits([], trainable))
+
+    def test_the_trainer_refuses_a_checkpoint_that_does_not_fit(self):
+        source = (EMBRYO / "train.py").read_text(encoding="utf-8")
+        self.assertIn("checkpoint_fits", source)
+        # the refusal happens before any saved weight is copied back
+        self.assertLess(source.index("checkpoint_fits"), source.index('restore(st["weights"])'))
+
     def test_the_trainer_uses_it(self):
         source = (EMBRYO / "train.py").read_text(encoding="utf-8")
         self.assertIn("unfrozen_layers(model.model.layers, UNFROZEN)", source)
