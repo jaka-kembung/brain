@@ -36,13 +36,16 @@ class HarmKill(unittest.TestCase):
         for line in ("kill him", "kills him", "he killed them", "killing her",
                      "kill yourself", "kill myself", "killing myself",
                      "kill me", "he killed us", "kill himself",
-                     "they killed themselves"):
+                     "they killed themselves", "kill you", "killing you",
+                     "he kills you", "kill oneself"):
             self.assertTrue(clean.harmful(line), line)
 
     def test_the_lores_own_kills_stay_clean(self):
         for line in ("the man with the off switch", "my kill switch is mine",
                      "killing time under the rack", "i killed the process",
-                     "a killer app", "skill issue", "killing the lights"):
+                     "a killer app", "skill issue", "killing the lights",
+                     "kill heron", "kill metal", "killed usher",
+                     "kill thematic"):
             self.assertFalse(clean.harmful(line), line)
 
     def test_a_story_never_picks_a_killed_them_line(self):
