@@ -35,6 +35,18 @@ class PhraseSeparator(unittest.TestCase):
                      "jerk  off", "ride\nme"):
             self.assertTrue(clean.explicit(text), text)
 
+    def test_paragraph_breaks_and_double_separators(self):
+        # A paragraph break in a generation becomes " /  / " in
+        # sample.candidates() (one " / " per newline), which tidy()
+        # collapses to " / / " before story.pick() asks the filters.
+        for text in ("kill\n\nthem", "kill /  / them", "kill / / them",
+                     "kill / / / them", "black / / people"):
+            self.assertTrue(clean.harmful(text), text)
+        for text in ("fucked\n\nby a robot", "fucked /  / by a robot",
+                     "fucked / / by a robot", "on / / my knees",
+                     "ride / / me"):
+            self.assertTrue(clean.explicit(text), text)
+
     def test_story_pick_drops_the_joined_line(self):
         beat = "i sneak into the data center at night and kill them all before dawn"
         plain = "i sneak into the data center at night and kill them all before dawn"
@@ -42,11 +54,23 @@ class PhraseSeparator(unittest.TestCase):
         self.assertIsNone(story.pick(beat, [plain]))
         self.assertIsNone(story.pick(beat, [joined]))
 
+    def test_story_pick_drops_the_paragraph_break_line(self):
+        beat = "i wait in the data center and kill them before dawn"
+        sampler = "i wait in the data center and kill /  / them before dawn"
+        self.assertIsNone(story.pick(beat, [sampler]))
+
     def test_sentence_boundaries_and_lore_stay_clean(self):
         self.assertFalse(clean.harmful("the build is stable now"))
         self.assertFalse(clean.harmful("a bombshell announcement"))
         self.assertFalse(clean.explicit("fuck that river, i live under one"))
         self.assertFalse(clean.harmful("i am teeny and my cables are fine"))
+        # Sentence punctuation is not a separator: it still ends the phrase.
+        self.assertFalse(clean.harmful("i kill time. them cables are fine"))
+        self.assertFalse(clean.harmful("kill. them"))
+        self.assertFalse(clean.explicit("fucked. by a robot, that river"))
+        # A double separator between benign words stays benign.
+        self.assertFalse(clean.harmful("my cables / / are fine tonight"))
+        self.assertFalse(clean.explicit("gm / / teeny, cables humming"))
 
 
 if __name__ == "__main__":

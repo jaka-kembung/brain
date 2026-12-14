@@ -115,8 +115,12 @@ def _phrases(text: str) -> str:
     patterns spell: a tab, a newline, a double or non-breaking space, and
     the " / " sample.candidates() joins a generation's lines with. Without
     this, "kill / them" — the exact shape candidates() makes of a line
-    break inside the phrase — slipped both filters below."""
-    return re.sub(r"\s+", " ", text.replace(" / ", " "))
+    break inside the phrase — slipped both filters below. A whole run of
+    joined separators is one separator: a paragraph break arrives as
+    " /  / " (tidy() collapses it to " / / "), and consuming only the
+    first " / " left "kill / them" still slipping through. Sentence
+    punctuation is not a separator and stays, so it still ends a phrase."""
+    return re.sub(r"\s+(?:/\s*)+|\s+", " ", text)
 
 
 def explicit(text: str) -> bool:
