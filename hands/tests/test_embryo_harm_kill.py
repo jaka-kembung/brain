@@ -38,7 +38,10 @@ class HarmKill(unittest.TestCase):
                      "kill me", "he killed us", "kill himself",
                      "they killed themselves", "kill you", "killing you",
                      "he kills you", "kill oneself", "kill themself",
-                     "killing ourselves", "kills yourselves"):
+                     "killing ourselves", "kills yourselves",
+                     "they killed everyone", "they are killing someone",
+                     "kill everybody", "kills somebody",
+                     "killing anyone", "killed anybody"):
             self.assertTrue(clean.harmful(line), line)
 
     def test_the_lores_own_kills_stay_clean(self):
