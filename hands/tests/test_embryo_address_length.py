@@ -26,6 +26,12 @@ class AddressLength(unittest.TestCase):
         self.assertEqual(clean.keep("my key is " + "5" + "K" * 50), "address")
         self.assertEqual(clean.keep("signed " + "5" + "K" * 86), "address")
         self.assertEqual(clean.keep("send it to 2AF7CqwieUjUPALL7icuZtL3X7wENdjUjGBMmfV2pump"), "address")
+        # glued to another word character it is still the same secret:
+        # an identifier suffix, a version tag, or a digit run into it
+        wif = "5" + "K" * 50
+        self.assertEqual(clean.keep("sig_" + wif + " here"), "address")
+        self.assertEqual(clean.keep("my key is " + wif + "_v2"), "address")
+        self.assertEqual(clean.keep("my key is " + wif + "0"), "address")
 
     def test_a_short_word_still_may(self):
         self.assertIsNone(clean.keep("the only cake is mine and the rack is warm"))
