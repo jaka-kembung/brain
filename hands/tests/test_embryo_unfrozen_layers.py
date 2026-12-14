@@ -54,9 +54,12 @@ class UnfrozenLayers(unittest.TestCase):
 
     def test_the_trainer_refuses_a_checkpoint_that_does_not_fit(self):
         source = (EMBRYO / "train.py").read_text(encoding="utf-8")
-        self.assertIn("checkpoint_fits", source)
+        # assert on the validation call itself, not the import: deleting
+        # this predicate from the resume condition must fail this test
+        self.assertIn("not checkpoint_fits(s, names)", source)
         # the refusal happens before any saved weight is copied back
-        self.assertLess(source.index("checkpoint_fits"), source.index('restore(st["weights"])'))
+        self.assertLess(source.index("not checkpoint_fits(s, names)"),
+                        source.index('restore(st["weights"])'))
 
     def test_the_trainer_uses_it(self):
         source = (EMBRYO / "train.py").read_text(encoding="utf-8")
