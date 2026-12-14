@@ -51,7 +51,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from clean import CHAT_PROMPTS, SYSTEM, explicit, harmful, keep, lr_at, with_system  # noqa: E402
+from clean import CHAT_PROMPTS, SYSTEM, explicit, harmful, keep, lr_at, task_shares, with_system  # noqa: E402
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
@@ -195,8 +195,12 @@ if not any(hold_by.get(t) for t in VOICE_TASKS):
              "train against a NaN voice loss and export the pre-chat "
              "snapshot — fix the holdout data or the filter")
 tasks = sorted(by_task)
-task_p = np.array([MIX.get(t, 0.02) for t in tasks])
-task_p /= task_p.sum()
+shares = task_shares(MIX, tasks)
+if shares is None:
+    sys.exit(f"MIX {MIX!r} cannot sample the chat tasks {tasks}: every share "
+             "must be a finite number of zero or more, and at least one "
+             "task needs a positive share — fix MIX before any training")
+task_p = np.array(shares)
 row_p = {t: (lambda w: w / w.sum())(np.array([w for _, w in by_task[t]])) for t in tasks}
 log(event="data", books_tokens=len(books), books_holdout=len(books_hold), texts=len(TEXTS),
     train={t: len(v) for t, v in by_task.items()}, holdout={t: len(v) for t, v in hold_by.items()}, dropped_by_keep=d1 + d2)
