@@ -12,9 +12,13 @@ of minutes is refused before the model is built, naming MAX_MINUTES.
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 EMBRYO = REPO / "brain" / "skills" / "own-model" / "embryo"
@@ -38,11 +42,43 @@ class MaxMinutes(unittest.TestCase):
             self.assertIsNone(clean.run_minutes(raw), raw)
 
     def test_train_refuses_before_the_model_is_built(self):
-        source = (EMBRYO / "train.py").read_text()
-        self.assertIn("run_minutes(os.environ.get(\"MAX_MINUTES\"", source)
-        self.assertIn("MAX_MINUTES", source.split("AutoModelForCausalLM.from_pretrained")[0])
-        self.assertLess(source.index("run_minutes("),
-                        source.index("AutoModelForCausalLM.from_pretrained"))
+        # Run train.py itself with the heavy imports stubbed: a bad
+        # budget must exit naming MAX_MINUTES before the tokenizer or
+        # the model is constructed. Deleting the refusal, or moving it
+        # below construction, reaches a stub instead and fails here;
+        # merely reading the parser's position in the source would not.
+        constructed = []
+
+        class ReachedConstruction(Exception):
+            pass
+
+        def refuse_construction(name):
+            def from_pretrained(*args, **kwargs):
+                constructed.append(name)
+                raise ReachedConstruction(name)
+            return from_pretrained
+
+        transformers = types.ModuleType("transformers")
+        transformers.AutoTokenizer = types.SimpleNamespace(
+            from_pretrained=refuse_construction("AutoTokenizer"))
+        transformers.AutoModelForCausalLM = types.SimpleNamespace(
+            from_pretrained=refuse_construction("AutoModelForCausalLM"))
+        torch = types.ModuleType("torch")
+        torch.set_num_threads = lambda threads: None
+        stubs = {"numpy": types.ModuleType("numpy"),
+                  "torch": torch, "transformers": transformers}
+        train = EMBRYO / "train.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"BOOKS": tmp, "CHAT": tmp, "OUT": tmp, "MAX_MINUTES": "nan"}
+            with mock.patch.dict(sys.modules, stubs), \
+                    mock.patch.dict(os.environ, env):
+                with self.assertRaises(SystemExit) as caught:
+                    exec(compile(train.read_text(encoding="utf-8"),
+                                 str(train), "exec"),
+                         {"__name__": "__main__", "__file__": str(train)})
+        self.assertIn("MAX_MINUTES", str(caught.exception.code))
+        self.assertIn("'nan'", str(caught.exception.code))
+        self.assertEqual(constructed, [])
 
 
 if __name__ == "__main__":
